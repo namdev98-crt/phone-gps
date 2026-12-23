@@ -89,6 +89,7 @@
     let espWindow = null;
     let watchId = null;
     let lastSentAt = 0;
+    let firstPositionSent = false;
 
     function setStatus(message) {
       statusText.textContent = message;
@@ -128,6 +129,13 @@
         " (sai số khoảng " + Math.round(position.coords.accuracy) + " m)";
 
       const now = Date.now();
+      if (!firstPositionSent) {
+        firstPositionSent = true;
+        lastSentAt = now;
+        sendCoordinates("/api/location", lat, lon);
+        setStatus("Da gui vi tri GPS dau tien den ESP.");
+        return;
+      }
       if (now - lastSentAt < 10000) {
         return;
       }
@@ -163,6 +171,7 @@
       if (watchId !== null) {
         navigator.geolocation.clearWatch(watchId);
       }
+      firstPositionSent = false;
       espInput.dataset.base = base;
       const destinationUrl = new URL("/api/destination", base);
       destinationUrl.searchParams.set("lat", lat);
