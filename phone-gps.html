@@ -88,6 +88,8 @@
     const coordinatesText = document.getElementById("coordinates");
     let espWindow = null;
     let watchId = null;
+    let sendTimer = null;
+    let lastPosition = null;
     let lastSentAt = 0;
     let firstPositionSent = false;
 
@@ -122,6 +124,7 @@
     }
 
     function handlePosition(position) {
+      lastPosition = position;
       const lat = position.coords.latitude;
       const lon = position.coords.longitude;
       coordinatesText.textContent =
@@ -144,6 +147,19 @@
       setStatus("Đã gửi vị trí GPS đến ESP lúc " +
         new Date(now).toLocaleTimeString() +
         ". Cửa sổ ESP hiển thị phản hồi; tuyến đường hiện trên TFT.");
+    }
+
+    function sendLastPosition() {
+      if (!lastPosition || !espWindow || espWindow.closed) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastSentAt < 3000) {
+        return;
+      }
+      lastSentAt = now;
+      sendCoordinates("/api/location",
+        lastPosition.coords.latitude, lastPosition.coords.longitude);
     }
 
     startButton.addEventListener("click", function () {
@@ -198,6 +214,7 @@
         },
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
       );
+      sendTimer = setInterval(sendLastPosition, 1000);
     });
   </script>
 </body>
