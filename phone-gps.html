@@ -58,7 +58,7 @@
   <p>
     Điện thoại và ESP cần cùng mạng Wi-Fi. Nhập IP ESP và tọa độ điểm đến.
     Khi bấm bắt đầu, cửa sổ ESP sẽ gửi điểm đến trước; sau khi cấp quyền vị trí,
-    trang này tự gửi GPS khoảng 10 giây một lần.
+    trang này tự gửi GPS khoảng 3 giây một lần.
   </p>
 
   <label for="esp">Địa chỉ ESP</label>
@@ -136,7 +136,7 @@
         setStatus("Da gui vi tri GPS dau tien den ESP.");
         return;
       }
-      if (now - lastSentAt < 10000) {
+      if (now - lastSentAt < 3000) {
         return;
       }
       lastSentAt = now;
