@@ -57,18 +57,22 @@
   <h1>Map Navi — gửi GPS điện thoại</h1>
   <p>
     Điện thoại và ESP cần cùng mạng Wi-Fi. Nhập IP ESP và tọa độ điểm đến.
-    Khi bấm bắt đầu, cửa sổ ESP sẽ gửi điểm đến trước; sau khi cấp quyền vị trí,
-    trang này tự gửi GPS khoảng 3 giây một lần.
+    Khi bấm bắt đầu, trang sẽ gửi điểm đến trước; sau khi cấp quyền vị trí,
+    trang này tự gửi GPS khoảng 10 giây một lần.
   </p>
 
   <label for="esp">Địa chỉ ESP</label>
-  <input id="esp" inputmode="url" autocomplete="url" placeholder="192.168.1.25" value="192.168.1.20">
+  <input id="esp" inputmode="url" autocomplete="url" placeholder="192.168.1.25">
+
+  <label for="pair">Tọa độ điểm đến (dán liền)</label>
+  <input id="pair" type="text" autocomplete="off" placeholder="12,0152974, 109,1119130">
+  <p id="pairNote" class="hint"></p>
 
   <label for="lat">Vĩ độ điểm đến</label>
-  <input id="lat" inputmode="decimal" type="number" step="any" placeholder="10.7769" value="12.0140919">
+  <input id="lat" inputmode="decimal" type="number" step="any" placeholder="10.7769">
 
   <label for="lon">Kinh độ điểm đến</label>
-  <input id="lon" inputmode="decimal" type="number" step="any" placeholder="106.7009" value="109.1160121">
+  <input id="lon" inputmode="decimal" type="number" step="any" placeholder="106.7009">
 
   <button id="start" type="button">Đặt điểm đến và bắt đầu gửi GPS</button>
   <p id="status" role="status" aria-live="polite">Đang chờ bắt đầu.</p>
@@ -86,12 +90,8 @@
     const startButton = document.getElementById("start");
     const statusText = document.getElementById("status");
     const coordinatesText = document.getElementById("coordinates");
-    let espWindow = null;
     let watchId = null;
-    let sendTimer = null;
-    let lastPosition = null;
     let lastSentAt = 0;
-    let firstPositionSent = false;
 
     function setStatus(message) {
       statusText.textContent = message;
@@ -113,18 +113,17 @@
     }
 
     function sendCoordinates(path, lat, lon) {
-      if (!espWindow || espWindow.closed) {
-        setStatus("Cửa sổ ESP đã đóng. Hãy bấm bắt đầu lại.");
-        return;
-      }
       const url = new URL(path, espInput.dataset.base);
       url.searchParams.set("lat", lat);
       url.searchParams.set("lon", lon);
-      espWindow.location.href = url.href;
+      return fetch(url.href, {
+        mode: "no-cors",
+        cache: "no-store",
+        targetAddressSpace: "local"
+      });
     }
 
     function handlePosition(position) {
-      lastPosition = position;
       const lat = position.coords.latitude;
       const lon = position.coords.longitude;
       coordinatesText.textContent =
@@ -132,34 +131,15 @@
         " (sai số khoảng " + Math.round(position.coords.accuracy) + " m)";
 
       const now = Date.now();
-      if (!firstPositionSent) {
-        firstPositionSent = true;
-        lastSentAt = now;
-        sendCoordinates("/api/location", lat, lon);
-        setStatus("Da gui vi tri GPS dau tien den ESP.");
-        return;
-      }
-      if (now - lastSentAt < 3000) {
+      if (now - lastSentAt < 10000) {
         return;
       }
       lastSentAt = now;
-      sendCoordinates("/api/location", lat, lon);
-      setStatus("Đã gửi vị trí GPS đến ESP lúc " +
-        new Date(now).toLocaleTimeString() +
-        ". Cửa sổ ESP hiển thị phản hồi; tuyến đường hiện trên TFT.");
-    }
-
-    function sendLastPosition() {
-      if (!lastPosition || !espWindow || espWindow.closed) {
-        return;
-      }
-      const now = Date.now();
-      if (now - lastSentAt < 3000) {
-        return;
-      }
-      lastSentAt = now;
-      sendCoordinates("/api/location",
-        lastPosition.coords.latitude, lastPosition.coords.longitude);
+      sendCoordinates("/api/location", lat, lon).then(function () {
+        setStatus("Đã gửi GPS đến ESP lúc " + new Date(now).toLocaleTimeString());
+      }).catch(function () {
+        setStatus("Không gửi được đến ESP. Kiểm tra IP, Wi-Fi và quyền mạng cục bộ.");
+      });
     }
 
     startButton.addEventListener("click", function () {
@@ -187,16 +167,10 @@
       if (watchId !== null) {
         navigator.geolocation.clearWatch(watchId);
       }
-      firstPositionSent = false;
       espInput.dataset.base = base;
-      const destinationUrl = new URL("/api/destination", base);
-      destinationUrl.searchParams.set("lat", lat);
-      destinationUrl.searchParams.set("lon", lon);
-      espWindow = window.open(destinationUrl.href, "mapNaviEsp");
-      if (!espWindow) {
-        setStatus("Trình duyệt đã chặn cửa sổ ESP. Cho phép pop-up rồi bấm lại.");
-        return;
-      }
+      sendCoordinates("/api/destination", lat, lon).catch(function () {
+        setStatus("Không gửi được điểm đến. Kiểm tra IP, Wi-Fi và quyền mạng cục bộ.");
+      });
 
       lastSentAt = 0;
       startButton.disabled = true;
@@ -214,7 +188,23 @@
         },
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
       );
-      sendTimer = setInterval(sendLastPosition, 1000);
+    });
+  </script>
+  <script>
+    function parsePair(text) {
+      const n = text.match(/-?\d+[.,]\d+/g);
+      if (!n || n.length !== 2) return null;
+      const lat = Number(n[0].replace(",", "."));
+      const lon = Number(n[1].replace(",", "."));
+      return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;
+    }
+    document.getElementById("pair").addEventListener("input", function (e) {
+      const p = parsePair(e.target.value);
+      // Clear both fields on bad input so an old destination is never sent.
+      document.getElementById("lat").value = p ? p[0] : "";
+      document.getElementById("lon").value = p ? p[1] : "";
+      document.getElementById("pairNote").textContent =
+        p ? "Đã nhận tọa độ." : "Chưa đọc được tọa độ.";
     });
   </script>
 </body>
